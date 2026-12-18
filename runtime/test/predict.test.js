@@ -104,6 +104,19 @@ describe('predictFromSession', () => {
 		expect(calls[0].feeds.dist_matrix.dims).toEqual([2, 4, 4]);
 	});
 
+	it('splits a call the library sized past the memory bound, in order, changing no value', async () => {
+		// lrt = the element's first codon token, so a misplaced slice shows up as a wrong value.
+		const { handle, calls } = fakeHandle(['lrt'], (k, feeds) => Number(feeds.msa_codons.data[k * feeds.msa_codons.dims[1]]));
+		const N = 3;
+		// 2 elements per call: 2 * 930 * 9 bytes fits, 3 * 930 * 9 does not.
+		const predict = predictFromSession(handle, { memoryBudgetBytes: 2 * 930 * 9 + 1 });
+		const b = 5;
+		const c = Int32Array.from({ length: b * N }, (_, i) => Math.floor(i / N) + 10);
+		const y = await predict(c, new Int32Array(b * N), { batch: b, N, d: new Float32Array(N * N), z: new Float32Array(N * 4) });
+		expect(Array.from(y)).toEqual([10, 11, 12, 13, 14]);
+		expect(calls.map((x) => x.feeds.msa_codons.dims[0])).toEqual([2, 2, 1]);
+	});
+
 	it('refuses a handle that is not a loadSession result', () => {
 		expect(() => predictFromSession({})).toThrow(/loadSession/);
 	});

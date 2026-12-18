@@ -172,16 +172,36 @@ function assertHandle(handle, who) {
  * stores float32, as filter.py:165 / attribution.py:86 do).
  *
  * @param {{session: any, ort: any}} handle from loadSession()
- * @param {{signal?: AbortSignal, onBatch?: (meta: object) => void}} [options]
+ * @param {{signal?: AbortSignal, onBatch?: (meta: object) => void, memoryBudgetBytes?: number}} [options]
  * @returns {(c: Int32Array, a: Int32Array, meta: object) => Promise<Float32Array>}
  */
 export function predictFromSession(handle, options = {}) {
 	assertHandle(handle, 'predictFromSession');
 	return async (c, a, meta) => {
 		throwIfAborted(options.signal);
-		const out = await runSites(handle.session, bundleFromTokens(c, a, meta), handle.ort, ['lrt']);
+		// The library sizes some calls itself: the DMS hands over one whole site, 19 substitutions,
+		// per call. On RHO's 655 taxa that one call peaked at 14.2 GB RSS (measured, parity-node
+		// RHO epistasis, 4 threads), on a 16 GB CI runner that then swapped until it lost contact
+		// with GitHub (runs 47671268383, 48675430598, 49704667984, 49863448768). The call is split
+		// here at the same memory bound `resolveBatchSize` applies; each element is scored on its
+		// own, so the split changes no number.
+		const step = memoryBound(meta.N, options);
+		if (meta.batch <= step) {
+			const out = await runSites(handle.session, bundleFromTokens(c, a, meta), handle.ort, ['lrt']);
+			if (options.onBatch) options.onBatch(meta);
+			return out.lrt;
+		}
+		const lrt = new Float32Array(meta.batch);
+		const span = meta.N;
+		for (let k = 0; k < meta.batch; k += step) {
+			throwIfAborted(options.signal);
+			const n = Math.min(step, meta.batch - k);
+			const part = { ...meta, batch: n };
+			const out = await runSites(handle.session, bundleFromTokens(c.subarray(k * span, (k + n) * span), a.subarray(k * span, (k + n) * span), part), handle.ort, ['lrt']);
+			lrt.set(out.lrt, k);
+		}
 		if (options.onBatch) options.onBatch(meta);
-		return out.lrt;
+		return lrt;
 	};
 }
 
