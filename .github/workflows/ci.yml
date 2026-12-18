@@ -494,12 +494,13 @@ jobs:
       # The node surface: every example, every analysis this runtime has, into the engine
       # checkout's parity/node/ (tree runs) and parity/node-tn93/ (tree-free runs, D22); exit 1 if
       # any run failed. B = 10,000 and seed 42 are the runner's defaults and parity.py's (D17).
-      # RHO's epistasis pass runs the sector DMS on 655 taxa, and the library's DMS granularity is
-      # one whole site (19 substitutions) per graph call, which no batch bound can subdivide: peak
-      # RSS measured 14.3 GB here after the resolveBatchSize memory bound (22.9 GB before it, which
-      # is what killed this job on the repository's first run). That is close enough to the runner's
-      # 16 GB that a spike would be OOM-killed again, so give the kernel somewhere to page to. /mnt
-      # is the runner's large scratch disk; the swapfile lives and dies with the runner.
+      # RHO's epistasis pass runs the sector DMS on 655 taxa, and the library hands the runtime one
+      # whole site (19 substitutions) per graph call. Taken as one call that peaked at 14.3 GB RSS
+      # here, and with a 16 GB swapfile on /mnt four nightly runs paged until the runner lost
+      # contact with GitHub about 40 min into this step, which normally takes 7-12 (runs
+      # 47671268383, 48675430598, 49704667984, 49863448768). predictFromSession now splits such a
+      # call at resolveBatchSize's memory bound: RHO meme + epistasis at 4 threads peaks at 1.2 GB,
+      # output byte-identical. The swap stays as headroom for the Python reference.
       - name: Swap headroom for RHO's 655-taxon epistasis pass
         run: |
           sudo fallocate -l 16G /mnt/parity-swap

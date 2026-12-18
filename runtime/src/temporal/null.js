@@ -531,6 +531,12 @@ export async function runTemporalNull({
 				msPerDraw = chunks <= 1 ? per : CHUNK_EWMA_ALPHA * per + (1 - CHUNK_EWMA_ALPHA) * msPerDraw;
 				completed = to;
 				chunks++;
+				// The payload goes out BEFORE the progress line that announces it. A surface that
+				// relays both (the server posts each across a worker boundary as its own message)
+				// otherwise has a window in which progress already reads draw `completed` while the
+				// summary it serves still says the null has not started — read by
+				// server/test/time.test.js on nightly run 49173569888. Nothing here changes a number.
+				emit(false);
 				if (report) {
 					report(
 						completed,
@@ -539,7 +545,6 @@ export async function runTemporalNull({
 							`${countAtOrBelow(exceed, completed, TEMPORAL_THRESHOLDS.permAlpha)} candidate sweep(s) so far`
 					);
 				}
-				emit(false);
 				await yieldToLoop();
 			}
 			// A round boundary is its own emit so a page can show the p-values sharpening rather
